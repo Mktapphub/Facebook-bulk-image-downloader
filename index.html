@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixBinder: bind post photos into a PDF</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' aria-hidden='true'%3E%3Crect width='64' height='64' rx='16' fill='%23e6c687'/%3E%3Cpath d='M19 13h19l10 10v28H19z' fill='%2317161a'/%3E%3Cpath d='M38 13v10h10z' fill='%238d7748'/%3E%3Cpath d='M23 45l8-11 5 6 3-3 6 8z' fill='%23e6c687'/%3E%3Ccircle cx='27' cy='27' r='3' fill='%23e6c687'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f4;--card:#fff;--ink:#0f211f;--mute:#5c6f6c;--line:#0f211f1a;--brand:#0e4f46;--on:#fff;--gold:#b8892b;--soft:#0e4f460d}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1716;--card:#122220;--ink:#eef4f2;--mute:#9db1ad;--line:#ffffff1c;--brand:#d9b466;--on:#14201e;--gold:#d9b466;--soft:#ffffff0a}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Manrope,system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:48px 20px 180px}
+header{text-align:center;margin-bottom:44px}
+h1{font:600 clamp(2.8rem,10vw,4.6rem)/1.05 Fraunces,Georgia,serif;margin:0 0 12px;letter-spacing:-.02em}
+h2{font:600 1.55rem/1.3 Fraunces,Georgia,serif;margin:0}
+p{margin:0;color:var(--mute)}
+section{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:clamp(22px,5vw,44px);margin-top:28px;box-shadow:0 24px 48px -36px #0006}
+.head{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;margin-bottom:28px}
+.tabs{display:flex;background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:4px}
+.tabs button{border:0;min-height:38px}
+.tabs button[aria-selected=true]{background:var(--brand);color:var(--on)}
+ol{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;gap:32px}
+@media(min-width:720px){ol{grid-template-columns:repeat(3,1fr)}}
+li{counter-increment:s;border-top:1px solid var(--line);padding-top:18px}
+li:before{content:counter(s);font:600 2rem Fraunces,serif;color:var(--gold)}
+h3{font-size:1rem;margin:6px 0}
+li .btn,li button{margin-top:16px}
+button,.btn,select{font:600 .93rem Manrope,system-ui,sans-serif;min-height:46px;padding:8px 22px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+select{background:var(--card)}
+.primary{background:var(--brand);border-color:var(--brand);color:var(--on)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible,label:focus-within{outline:3px solid var(--gold);outline-offset:2px}
+#drop{border:1.5px dashed var(--gold);background:var(--soft);border-radius:18px;padding:40px 20px;text-align:center}
+#drop p{margin-bottom:18px}
+#drop.over{border-style:solid}
+#status{text-align:center;margin-top:20px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;margin-top:20px;counter-reset:pg}
+figure{counter-increment:pg;margin:0;position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+figure:before{content:counter(pg);position:absolute;top:8px;left:8px;background:#000a;color:#fff;border-radius:99px;min-width:28px;text-align:center;font-size:.8rem;padding:1px 6px}
+figure img{width:100%;aspect-ratio:3/4;object-fit:contain;background:var(--soft);display:block}
+figure div{display:flex;border-top:1px solid var(--line)}
+figure button{flex:1;border:0;border-radius:0;padding:4px;min-height:44px}
+#bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:760px;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:10px;box-shadow:0 16px 40px #0004;display:flex;gap:8px;flex-wrap:wrap}
+#make{flex:1}
+@media(max-width:600px){select{flex:1;padding:8px}#make{flex-basis:60%}}
+header p{font-size:1.05rem}
+main{max-width:720px;padding-top:14vh}
+#help{position:fixed;top:16px;right:16px;width:46px;padding:0;font-size:1.2rem;background:var(--card);z-index:2}
+#drop{border:1px solid transparent;background:none;padding:0;text-align:center}
+#drop.over{border:1.5px dashed var(--gold)}
+#go{display:flex;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:8px;box-shadow:0 24px 48px -30px #0007;margin-bottom:18px}
+#link{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;padding:0 16px;border-radius:99px}
+@media(max-width:520px){#go{flex-direction:column;border-radius:24px}#link{min-height:48px;text-align:center}}
+dialog{width:min(520px,calc(100% - 24px));max-height:88vh;border:1px solid var(--line);border-radius:24px;padding:24px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0009;backdrop-filter:blur(4px)}
+dialog .head{margin-bottom:16px}
+dialog ol{grid-template-columns:1fr;gap:18px;margin:22px 0}
+/* glass theme */
+:root{color-scheme:dark;--bg:#080a1a;--card:#ffffff12;--ink:#f4f6ff;--mute:#b4bbdc;--line:#ffffff26;--brand:#7c5cff;--on:#fff;--gold:#4be3ff;--soft:#ffffff0d}
+body{min-height:100vh;background:var(--bg)}
+body:before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(circle at 15% 20%,#6d3bff99,transparent 40%),radial-gradient(circle at 85% 30%,#00c2ff66,transparent 38%),radial-gradient(circle at 55% 95%,#ff3d9a66,transparent 42%)}
+#go,section,#bar,dialog,#help{background:linear-gradient(145deg,#ffffff1f,#ffffff08);-webkit-backdrop-filter:blur(22px) saturate(160%);backdrop-filter:blur(22px) saturate(160%);border:1px solid var(--line);box-shadow:inset 0 1px 0 #ffffff40,0 30px 60px -28px #000c}
+dialog{background:#171a33e6}
+header h1{background:linear-gradient(100deg,#fff 20%,#9fe9ff 55%,#c6a8ff);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 26px #7c5cff88)}
+header:before{content:"";display:block;width:64px;height:76px;margin:0 auto 18px;border-radius:14px;border:1px solid #ffffff66;background:linear-gradient(145deg,#7c5cff,#00c2ff);box-shadow:-10px 8px 0 -2px #ffffff1f,0 0 44px #6d6bffaa}
+button,.btn,select{background:var(--soft);transition:box-shadow .25s,transform .15s}
+select option{background:#171a33}
+.primary,.tabs button[aria-selected=true]{background:linear-gradient(100deg,#7c5cff,#2f8cff 60%,#00b8e6);border-color:#ffffff55;color:#fff;box-shadow:inset 0 1px 0 #ffffff66,0 0 24px #5b6cffaa}
+button:hover:not(:disabled),.btn:hover{box-shadow:0 0 30px #4be3ffaa;transform:translateY(-1px)}
+button:active:not(:disabled),.btn:active{transform:scale(.97)}
+#go:focus-within{border-color:#4be3ff;box-shadow:0 0 0 3px #4be3ff33,0 0 40px #4be3ff55}
+#drop{background:none}
+#link::placeholder{color:#b4bbdc}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* graphite and champagne */
+:root{--bg:#121114;--ink:#f6f2ea;--mute:#b9b2a6;--line:#e6c68733;--brand:#e6c687;--gold:#e6c687;--soft:#ffffff0a}
+body:before{background:radial-gradient(circle at 50% -5%,#e6c68738,transparent 48%),radial-gradient(circle at 100% 100%,#8d774826,transparent 45%)}
+header:before{display:none}
+.logo{width:76px;height:76px;margin-bottom:16px;filter:drop-shadow(0 0 22px #e6c68766)}
+header h1{background:linear-gradient(100deg,#fff6e0,#e6c687 60%,#b9975a);-webkit-background-clip:text;background-clip:text;filter:none}
+.primary{background:linear-gradient(135deg,#f6dfae,#d6ac62);border-color:#fff3;color:#1b160c;box-shadow:inset 0 1px 0 #fff9,0 0 24px #e6c68755}
+button:hover:not(:disabled),.btn:hover{box-shadow:0 0 26px #e6c68777}
+#go:focus-within{border-color:#e6c687;box-shadow:0 0 0 3px #e6c68733,0 0 36px #e6c68744}
+#link::placeholder{color:var(--mute)}
+select option{background:#1c1a1f}
+aside{margin-top:28px;padding:22px;border:1px solid var(--line);border-radius:20px;background:var(--soft);box-shadow:inset 0 1px 0 #ffffff1f;text-align:center}
+aside div{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:16px 0 12px}
+aside small{display:block;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<header><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#e6c687"/><path d="M19 13h19l10 10v28H19z" fill="#17161a"/><path d="M38 13v10h10z" fill="#8d7748"/><path d="M23 45l8-11 5 6 3-3 6 8z" fill="#e6c687"/><circle cx="27" cy="27" r="3" fill="#e6c687"/></svg><h1>PixBinder</h1><p>Post photos to PDF</p></header>
+<div id="drop">
+<form id="go"><input id="link" type="url" required placeholder="Paste a Facebook post link" aria-label="Facebook post link"><button class="primary">Open post</button></form>
+<label class="btn">Add photos<input id="file" type="file" accept="image/*" multiple style="position:absolute;opacity:0;width:1px"></label>
+</div>
+<p id="status" role="status"></p>
+<aside>
+<p>Save every photo from a post as one PDF. Add the grab bookmark once, open the photos on Facebook, then tap it.</p>
+<div><a class="btn" id="mark">PixBinder grab</a><button id="copy">Copy phone code</button></div>
+<small>Laptop: drag the first button to your bookmarks bar. Phone: paste the code as a bookmark’s address.</small>
+</aside>
+<section id="results" hidden>
+<div class="head"><h2>Your pages</h2><button id="clear">Clear all</button></div>
+<div id="grid"></div>
+</section>
+</main>
+
+<div id="bar" hidden>
+<select id="quality" aria-label="Quality"><option value="best">Best quality</option><option value="small">Smaller file</option></select>
+<select id="size" aria-label="Page size"><option value="fit">Fit to photo</option><option value="a4">A4 pages</option></select>
+<button class="primary" id="make" disabled>Download PDF</button>
+</div>
+
+
+
+<script>
+/* Runs inside the Facebook tab */
+function grab(tool){
+  if(document.getElementById('pixb'))return;
+  var found=new Map();
+  var box=document.createElement('div');box.id='pixb';
+  box.style.cssText='position:fixed;z-index:2147483647;right:12px;bottom:80px;background:#102a2c;color:#fff;padding:12px;border-radius:12px;font:15px sans-serif;border:2px solid #f2b705';
+  var label=document.createElement('div');
+  function btn(t,f){var b=document.createElement('button');b.textContent=t;b.style.cssText='margin:8px 6px 0 0;padding:10px;border-radius:8px;border:0;background:#f2b705;color:#000';b.onclick=f;box.appendChild(b)}
+  function scan(){
+    var d=document.querySelectorAll('[role=dialog]');
+    var root=d.length?d[d.length-1]:document;
+    root.querySelectorAll('img').forEach(function(i){
+      var u=i.currentSrc||i.src;
+      if(!/fbcdn\.net|scontent/.test(u)||i.naturalWidth<400)return;
+      var key=u.split('?')[0].split('/').pop(),old=found.get(key);
+      if(!old||i.naturalWidth>old.w)found.set(key,{u:u,w:i.naturalWidth});
+    });
+    label.textContent='PixBinder: '+found.size+' photos';
+  }
+  box.appendChild(label);
+  btn('Send to PixBinder',function(){
+    var url=tool+'#d='+encodeURIComponent(JSON.stringify(Array.from(found.values()).map(function(x){return x.u})));
+    if(!window.open(url,'_blank'))location.href=url;
+  });
+  btn('Close',function(){clearInterval(timer);box.remove()});
+  document.body.appendChild(box);
+  scan();var timer=setInterval(scan,500);
+}
+
+var $=function(id){return document.getElementById(id)};
+var code='javascript:'+encodeURIComponent('('+grab.toString()+')('+JSON.stringify(location.href.split('#')[0])+')');
+var pages=[];
+$('mark').href=code;
+$('mark').onclick=function(e){e.preventDefault()};
+$('copy').onclick=function(){
+  navigator.clipboard.writeText(code).then(function(){$('copy').textContent='Copied'},function(){prompt('Copy this code',code)});
+};
+function say(t){$('status').textContent=t}
+function render(){
+  var g=$('grid');g.textContent='';
+  pages.forEach(function(p,n){
+    var f=document.createElement('figure'),im=new Image(),row=document.createElement('div');
+    im.src=p;im.alt='Page '+(n+1);
+    [['◀','Move earlier',-1],['✕','Remove',0],['▶','Move later',1]].forEach(function(a){
+      var b=document.createElement('button');b.textContent=a[0];b.setAttribute('aria-label',a[1]);
+      b.onclick=function(){
+        if(!a[2])pages.splice(n,1);
+        else{var m=n+a[2];if(m<0||m>=pages.length)return;pages[n]=pages[m];pages[m]=p}
+        render();
+      };
+      row.appendChild(b);
+    });
+    f.append(im,row);g.appendChild(f);
+  });
+  $('make').disabled=!pages.length;
+  $('results').hidden=$('bar').hidden=!pages.length;
+  say(pages.length?pages.length+' pages ready.':'');
+}
+async function addBlobs(list){
+  for(var b of list)if(b.type.startsWith('image/'))pages.push(URL.createObjectURL(b));
+  render();
+}
+async function receive(){
+  if(!location.hash.startsWith('#d='))return;
+  var urls;
+  try{urls=JSON.parse(decodeURIComponent(location.hash.slice(3)))}catch(e){say('That transfer was incomplete. Send the photos again.');return}
+  history.replaceState(null,'',location.pathname);
+  var got=[],failed=0;
+  for(var i=0;i<urls.length;i++){
+    say('Fetching photo '+(i+1)+' of '+urls.length);
+    try{
+      if(!/^https:\/\/[^\/]+\.fbcdn\.net\//.test(urls[i]))throw 0;
+      var r=await fetch(urls[i],{referrerPolicy:'no-referrer'});
+      if(!r.ok)throw 0;
+      got.push(await r.blob());
+    }catch(e){failed++}
+  }
+  await addBlobs(got);
+  if(failed)say(failed+' photos could not be fetched. Save them by hand, then use Add photos.');
+}
+$('file').onchange=function(e){addBlobs(Array.from(e.target.files));e.target.value=''};
+var drop=$('drop');
+drop.ondragover=function(e){e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=function(){drop.classList.remove('over')};
+drop.ondrop=function(e){e.preventDefault();drop.classList.remove('over');addBlobs(Array.from(e.dataTransfer.files))};
+$('clear').onclick=function(){pages=[];render()};
+$('make').onclick=async function(){
+  if(!window.jspdf){say('The PDF library did not load. Check your connection and reload.');return}
+  var best=$('quality').value==='best',a4=$('size').value==='a4',doc=null;
+  $('make').disabled=true;
+  try{
+    for(var i=0;i<pages.length;i++){
+      say('Binding page '+(i+1)+' of '+pages.length);
+      var im=new Image();im.src=pages[i];await im.decode();
+      var s=Math.min(1,(best?2400:1200)/Math.max(im.width,im.height));
+      var c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;
+      var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+      var fmt=a4?'a4':[c.width,c.height],o=c.width>c.height?'l':'p';
+      if(!doc)doc=new jspdf.jsPDF({unit:'pt',format:fmt,orientation:o});else doc.addPage(fmt,o);
+      var W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();
+      var k=Math.min(W/c.width,H/c.height),w=c.width*k,h=c.height*k;
+      doc.addImage(c.toDataURL('image/jpeg',best?.92:.65),'JPEG',(W-w)/2,(H-h)/2,w,h);
+    }
+    doc.save('pixbinder.pdf');say('PDF saved to your downloads.');
+  }catch(e){say('A photo could not be read. Remove it and try again.')}
+  $('make').disabled=false;
+};
+$('go').onsubmit=function(e){
+  e.preventDefault();var u;
+  try{u=new URL($('link').value)}catch(x){}
+  if(!u||u.protocol!=='https:'||!/(^|\.)(facebook\.com|fb\.watch|fb\.com)$/.test(u.hostname)){say('Paste a full Facebook link that starts with https://');return}
+  window.open(u.href,'_blank','noopener');
+  say('Post opened. Now run your PixBinder bookmark there.');
+};
+window.onhashchange=receive;
+receive();
+</script>
+</body>
+</html>

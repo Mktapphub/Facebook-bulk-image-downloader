@@ -1,1 +1,0 @@
-# Facebook-bulk-image-downloader
