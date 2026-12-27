@@ -2,11 +2,12 @@
 
 Client-side React + Vite app for binding Facebook post photos into a PDF with no server uploads.
 
-## Engine Fixes Included
+## How it works
 
-- Restored headless bookmarklet URL handoff (`window.name`, `postMessage`, and `#d=` fallback) with `srcset` resolution selection and media-key deduplication.
-- Fixed host validation and `fetch()` error handling in `App.jsx` so blocked CDN images report counts cleanly and fall back to **Add photos**.
-- Hardened `pdfExport.js` image loading with `decode()` plus `onload`/`onerror` fallback.
+- The **Grab photos** bookmark finds the post on screen, steps through its photos, and stops when the viewer leaves the post or reaches the post's photo count.
+- The batch is sent to the tool once (acknowledged by the app); duplicate photos are ignored.
+- After updating the app, delete the old bookmark and add the new one.
+- On phones the bookmark only collects the thumbnails visible in the post.
 
 ## Deploy to Vercel
 

@@ -1,7 +1,10 @@
-/* Headless collector bookmarklet adapted from the bolunpdf post-scoped collector */
+/* Post-scoped photo collector, delivered as a bookmarklet.
+   run() is stringified, so it must stay self-contained (no imports, no outer variables). */
 export function collectUrlsScript(toolUrl) {
   function run(target) {
+    if (window.__fbp2pdfBusy) return;
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var all = function (root, sel) { return Array.prototype.slice.call(root.querySelectorAll(sel)); };
     var srcOf = function (im) { return im.currentSrc || im.src || ''; };
     var mediaKey = function (u) {
       var m = (u || '').match(/\d+_\d+_\d+_n/);
@@ -9,109 +12,175 @@ export function collectUrlsScript(toolUrl) {
     };
     var isFbImg = function (im) {
       var u = srcOf(im);
-      return /fbcdn\.net/.test(u) && !/emoji|static\.xx\.fbcdn\.net\/rsrc\.php/i.test(u);
+      return /fbcdn\.net/.test(u) && !/emoji|rsrc\.php/i.test(u);
     };
-    var setIdOf = function (a) {
-      var m = (a.href || '').match(/[?&]set=((?:pcb|gm|a)\.[\w.]+)/);
-      return m ? m[1] : '';
+    var param = function (href, name) {
+      try { return new URL(href, location.href).searchParams.get(name) || ''; } catch (e) { return ''; }
     };
-    var postPhotoLinks = function () {
-      var dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(function (d) {
-        return d.querySelector('a[href*="/photo"] img');
-      });
-      var scope = dialogs.pop() || document;
-      var links = Array.from(scope.querySelectorAll('a[href*="/photo"]')).filter(function (a) {
-        return a.querySelector('img');
-      });
-      var anchor = links.find(function (a) { return /^(pcb|gm)\./.test(setIdOf(a)); });
-      if (anchor) return links.filter(function (a) { return setIdOf(a) === setIdOf(anchor); });
-      var article = scope.querySelector('[role="article"]') || document.querySelector('[role="article"]');
-      return article ? links.filter(function (a) { return article.contains(a); }) : links;
+    var setOf = function (href) { return param(href, 'set'); };
+    /* pcb. and gm. sets belong to one post. a. sets are whole albums. */
+    var isPostSet = function (s) { return /^(pcb|gm)\./.test(s); };
+    var isPhotoRoute = function () { return /\/photo/.test(location.pathname); };
+    var photoId = function () { return param(location.href, 'fbid') || location.pathname; };
+
+    /* How much of an element is on screen, used to pick the post you are looking at. */
+    var onScreen = function (el) {
+      var r = el.getBoundingClientRect();
+      var w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+      var h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      return w * h;
     };
-    var collectUnique = function (imgs, minEdge) {
-      var map = new Map();
-      imgs.forEach(function (im) {
-        var u = srcOf(im);
-        if (!isFbImg(im)) return;
-        if (Math.max(im.naturalWidth || 0, im.naturalHeight || 0) < minEdge) return;
-        var k = mediaKey(u);
-        if (!map.has(k)) map.set(k, u);
-      });
-      return Array.from(map.values());
+    var photoLinks = function (root) {
+      return all(root, 'a[href*="/photo"]').filter(function (a) { return a.querySelector('img'); });
     };
-    var viewerBestSrc = function () {
-      var dlgs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(function (d) {
-        return Array.from(d.querySelectorAll('img')).some(isFbImg);
+    var findPost = function () {
+      var dialog = all(document, '[role="dialog"]').filter(function (d) { return photoLinks(d).length; }).pop();
+      var links = photoLinks(dialog || document);
+      var groups = new Map();
+      links.forEach(function (a) {
+        var id = setOf(a.href) || a.closest('[role="article"]') || a.href;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(a);
       });
-      var root = dlgs.pop() || document;
-      var best = null, bestArea = 0;
-      root.querySelectorAll('img').forEach(function (im) {
-        if (!isFbImg(im)) return;
-        var area = (im.naturalWidth || 0) * (im.naturalHeight || 0);
+      var best = null, bestScore = 0;
+      groups.forEach(function (list) {
+        var score = list.reduce(function (s, a) { return s + onScreen(a); }, 0);
+        if (score > bestScore) { bestScore = score; best = list; }
+      });
+      /* Nothing on screen: only guess when there is a single candidate. */
+      if (!best && groups.size === 1) best = groups.values().next().value;
+      return best || [];
+    };
+    /* Facebook shows "+N" on the last tile when a post has more photos than tiles. */
+    var hiddenCount = function (links) {
+      var n = 0;
+      links.forEach(function (a) {
+        var box = a.parentElement && photoLinks(a.parentElement).length <= 1 ? a.parentElement : a;
+        all(box, 'div,span').concat([a]).forEach(function (el) {
+          var m = (el.textContent || '').trim().match(/^\+\s?(\d{1,3})$/);
+          if (m) n = Math.max(n, Number(m[1]));
+        });
+      });
+      return n;
+    };
+    var viewerImg = function () {
+      var marked = all(document, 'img[data-visualcompletion="media-viewer-image"]').filter(isFbImg).pop();
+      if (marked) return srcOf(marked);
+      var root = all(document, '[role="dialog"]').filter(function (d) { return all(d, 'img').some(isFbImg); }).pop() || document;
+      var best = '', bestArea = 0;
+      all(root, 'img').forEach(function (im) {
+        if (!isFbImg(im) || im.closest('[role="article"],[role="complementary"]')) return;
+        var r = im.getBoundingClientRect();
+        var area = r.width * r.height;
         if (area > bestArea) { bestArea = area; best = srcOf(im); }
       });
       return best;
     };
-    var isPhotoRoute = function () { return /\/photo/.test(location.pathname); };
-    var nextBtn = function () { return document.querySelector('[aria-label="Next photo"]'); };
+
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:24px;transform:translateX(-50%);width:min(340px,92vw);background:#fff;color:#111;border:1px solid #d5d8de;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);padding:14px;font:600 14px/1.4 system-ui,sans-serif;text-align:center';
+    var label = document.createElement('div');
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;margin-top:10px';
+    var button = function (text, primary, onClick) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      b.style.cssText = 'flex:1;min-height:40px;border-radius:9px;cursor:pointer;font:600 14px system-ui,sans-serif;border:1px solid ' + (primary ? '#c2410c;background:#c2410c;color:#fff' : '#d5d8de;background:#fff;color:#111');
+      b.onclick = onClick;
+      row.appendChild(b);
+      return b;
+    };
+    var stopped = false, timer = 0;
+    var close = function () { stopped = true; clearInterval(timer); box.remove(); window.__fbp2pdfBusy = false; };
+
+    var send = function (urls, expected) {
+      var data = { type: 'FB_PHOTO_URLS', batch: Date.now().toString(36) + Math.random().toString(36).slice(2), urls: urls, expected: expected };
+      var origin = new URL(target).origin;
+      var win = window.open(target, '_blank');
+      if (!win) {
+        location.href = target + '#d=' + encodeURIComponent(JSON.stringify(data));
+        return;
+      }
+      /* Repeat only until the tool confirms it has the batch. */
+      var tries = 0;
+      var onAck = function (e) {
+        if (e.source === win && e.data && e.data.type === 'FB_PHOTO_ACK' && e.data.batch === data.batch) finish();
+      };
+      var finish = function () { window.removeEventListener('message', onAck); close(); };
+      window.addEventListener('message', onAck);
+      timer = setInterval(function () {
+        if (++tries > 120 || win.closed) return finish();
+        win.postMessage(data, origin);
+      }, 250);
+    };
 
     (async function () {
-      var links = postPhotoLinks();
-      var urls = collectUnique(
-        links.reduce(function (acc, a) { return acc.concat(Array.from(a.querySelectorAll('img'))); }, []),
-        150
-      );
-      if (!urls.length) {
-        var article = document.querySelector('[role="article"]') || document;
-        urls = collectUnique(Array.from(article.querySelectorAll('img')), 300);
-      }
+      window.__fbp2pdfBusy = true;
+      row.textContent = '';
+      box.appendChild(label);
+      box.appendChild(row);
+      label.textContent = 'Looking for the post…';
+      button('Cancel', false, close);
+      document.body.appendChild(box);
 
-      var isMobile = /^m\.|\/m\./.test(location.hostname) || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-      var viewerUrls = [];
+      var fromViewer = isPhotoRoute();
+      var links = fromViewer ? [] : findPost();
+      var thumbs = new Map();
+      links.forEach(function (a) {
+        all(a, 'img').filter(isFbImg).forEach(function (im) { thumbs.set(mediaKey(srcOf(im)), srcOf(im)); });
+      });
+      var expected = links.length ? thumbs.size + hiddenCount(links) : 0;
+      var isMobile = /^m\./.test(location.hostname) || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+      var found = new Map();
+
       if (!isMobile) {
-        if (!isPhotoRoute() && links[0]) {
+        if (!fromViewer && links[0]) {
           links[0].click();
           for (var t = 0; t < 50 && !isPhotoRoute(); t++) await sleep(100);
           await sleep(1000);
         }
         if (isPhotoRoute()) {
-          var seenKeys = [];
-          for (var n = 0; n < 120; n++) {
-            var cur = viewerBestSrc();
-            var k = mediaKey(cur);
-            if (!cur || seenKeys.indexOf(k) !== -1) break;
-            seenKeys.push(k);
-            viewerUrls.push(cur);
-            var nb = nextBtn();
-            if (nb) nb.click();
+          var postSet = setOf(location.href);
+          /* Without a known count, only a post-specific set is safe to walk. */
+          var limit = expected || (isPostSet(postSet) ? 100 : 1);
+          while (!stopped && found.size < limit) {
+            var cur = viewerImg();
+            if (!cur || found.has(mediaKey(cur))) break;
+            found.set(mediaKey(cur), cur);
+            label.textContent = 'Collecting photo ' + found.size + (expected ? ' of ' + expected : '') + '…';
+            if (found.size >= limit) break;
+            var id = photoId();
+            var next = document.querySelector('[aria-label="Next photo"]');
+            if (next) next.click();
             else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', keyCode: 39, bubbles: true }));
-            for (var w = 0; w < 50 && viewerBestSrc() === cur; w++) await sleep(100);
-            if (viewerBestSrc() === cur) break;
-            await sleep(450);
+            for (var w = 0; w < 60 && (photoId() === id || viewerImg() === cur); w++) await sleep(100);
+            if (photoId() === id || viewerImg() === cur) break;
+            if (setOf(location.href) !== postSet) break; /* left the post */
+            await sleep(400);
           }
         }
       }
+      if (stopped) return;
 
-      var finalUrls = viewerUrls.length > 1 || viewerUrls.length >= urls.length ? viewerUrls : urls;
-      if (!finalUrls.length) {
-        alert('No Facebook post photos found on this view.');
+      /* Keep any thumbnail the viewer did not reach. */
+      thumbs.forEach(function (u, k) { if (!found.has(k)) found.set(k, u); });
+      var urls = Array.from(found.values());
+      row.textContent = '';
+      if (!urls.length) {
+        label.textContent = 'No post photos found. Open the post (or its first photo) and try again.';
+        button('Close', false, close);
         return;
       }
-
-      var payload = JSON.stringify({ source: 'fb-photo-to-pdf', urls: finalUrls });
-      var win = window.open(target, '_blank');
-      if (win) {
-        try { win.name = payload; } catch (e) {}
-        var tries = 0, iv = setInterval(function () {
-          tries++;
-          try { win.postMessage({ type: 'FB_PHOTO_URLS', urls: finalUrls }, '*'); } catch (e) {}
-          if (tries > 20) clearInterval(iv);
-        }, 250);
-      } else {
-        try { window.name = payload; } catch (e) {}
-        location.href = target + '#d=' + encodeURIComponent(JSON.stringify(finalUrls.slice(0, 20)));
-      }
-    })();
+      label.textContent = 'Found ' + urls.length + (expected > urls.length ? ' of ' + expected : '') + ' photo' + (urls.length === 1 ? '' : 's') + '.';
+      button('Cancel', false, close);
+      /* A real tap lets the browser open the new tab without blocking it. */
+      var go = button('Send to PDF tool', true, function () { go.disabled = true; send(urls, expected); });
+    })().catch(function () {
+      label.textContent = 'Something went wrong. Reload the page and try again.';
+      row.textContent = '';
+      button('Close', false, close);
+    });
   }
   return 'javascript:' + encodeURIComponent('(' + run.toString() + ')(' + JSON.stringify(toolUrl) + ')');
 }

@@ -2,262 +2,308 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { collectUrlsScript } from './utils/bookmarklet';
 import { exportPagesToPdf } from './utils/pdfExport';
 
-function isValidFacebookUrl(raw) {
+const FB_HOST = /(^|\.)(facebook\.com|fb\.watch|fb\.com)$/;
+
+function isHost(raw, pattern) {
   try {
     const u = new URL(raw);
-    return u.protocol === 'https:' && /(^|\.)(facebook\.com|fb\.watch|fb\.com)$/.test(u.hostname);
+    return u.protocol === 'https:' && pattern.test(u.hostname);
   } catch {
     return false;
   }
 }
 
+const mediaKey = (u) => u.match(/\d+_\d+_\d+_n/)?.[0] ?? u.split('?')[0];
+const plural = (n) => `${n} photo${n === 1 ? '' : 's'}`;
+
 export default function App() {
   const [link, setLink] = useState('');
   const [pages, setPages] = useState([]);
-  const [status, setStatus] = useState('');
+  const [selected, setSelected] = useState(() => new Set());
+  const [notice, setNotice] = useState(null);
+  const [progress, setProgress] = useState(null);
   const [quality, setQuality] = useState('best');
   const [pageSize, setPageSize] = useState('fit');
+  const [dropping, setDropping] = useState(false);
   const [exporting, setExporting] = useState(false);
+
   const pagesRef = useRef([]);
-  const fileInputRef = useRef(null);
+  const keys = useRef(new Set());
+  const batches = useRef(new Set());
+  const dragId = useRef(null);
+  const nextId = useRef(1);
+  const fileRef = useRef(null);
+
+  const bookmarklet = useMemo(() => collectUrlsScript(window.location.origin + window.location.pathname), []);
 
   useEffect(() => { pagesRef.current = pages; }, [pages]);
-  useEffect(() => () => {
-    pagesRef.current.forEach((p) => { if (p.startsWith('blob:')) URL.revokeObjectURL(p); });
-  }, []);
 
-  const bookmarklet = useMemo(
-    () => collectUrlsScript(window.location.origin + window.location.pathname),
-    []
-  );
+  const say = (text, tone = 'info') => setNotice(text ? { text, tone } : null);
+
+  /* Returns false when the photo is already in the list. */
+  const addPhoto = (blob, key) => {
+    if (keys.current.has(key)) return false;
+    keys.current.add(key);
+    const page = { id: nextId.current++, key, url: URL.createObjectURL(blob) };
+    setPages((prev) => [...prev, page]);
+    return true;
+  };
 
   const addFiles = (list) => {
-    const next = [];
-    for (const f of list) {
-      if (f && (f.type?.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name || ''))) {
-        next.push(URL.createObjectURL(f));
-      }
-    }
-    if (!next.length) {
-      setStatus('Select image files (JPG, PNG, or WebP).');
-      return;
-    }
-    setPages((prev) => {
-      const updated = [...prev, ...next];
-      setStatus(`${updated.length} photo${updated.length === 1 ? '' : 's'} queued locally.`);
-      return updated;
-    });
+    const images = Array.from(list).filter((f) => f.type.startsWith('image/'));
+    if (!images.length) return say('Choose image files (JPG, PNG or WebP).', 'warn');
+    const added = images.filter((f) => addPhoto(f, `file:${f.name}:${f.size}:${f.lastModified}`)).length;
+    const skipped = images.length - added;
+    say(`Added ${plural(added)}.${skipped ? ` Skipped ${plural(skipped)} already in the list.` : ''}`);
   };
 
-  const removePage = (index) => {
-    setPages((prev) => {
-      const target = prev[index];
-      if (target?.startsWith('blob:')) URL.revokeObjectURL(target);
-      const updated = prev.filter((_, i) => i !== index);
-      setStatus(updated.length ? `${updated.length} photo${updated.length === 1 ? '' : 's'} queued locally.` : '');
-      return updated;
+  const ingestUrls = async (urls, expected = 0) => {
+    const clean = new Map();
+    (urls || []).forEach((u) => {
+      if (typeof u === 'string' && isHost(u, /(^|\.)(fbcdn\.net|facebook\.com)$/)) clean.set(mediaKey(u), u);
     });
-  };
-
-  const clearPages = () => {
-    pages.forEach((p) => { if (p.startsWith('blob:')) URL.revokeObjectURL(p); });
-    setPages([]);
-    setStatus('');
-  };
-
-  const ingestUrls = async (urls) => {
-    const seen = new Set();
-    const clean = (urls || []).filter((u) => {
-      if (typeof u !== 'string' || !/^https:\/\/[^/]+\.(fbcdn\.net|facebook\.com)/.test(u) || seen.has(u)) return false;
-      seen.add(u);
-      return true;
-    });
-    if (!clean.length) return;
-    const blobs = [];
-    let blocked = 0;
-    for (let i = 0; i < clean.length; i++) {
-      setStatus(`Fetching ${i + 1} of ${clean.length}…`);
+    if (!clean.size) return;
+    let done = 0;
+    let failed = 0;
+    for (const [key, url] of clean) {
+      setProgress({ label: 'Loading photos', value: done, total: clean.size });
       try {
-        const res = await fetch(clean[i], { referrerPolicy: 'no-referrer' });
-        if (!res.ok) throw new Error('fetch');
-        const blob = await res.blob();
-        if (!blob.type.startsWith('image/')) throw new Error('type');
-        blobs.push(blob);
+        if (!keys.current.has(key)) {
+          const res = await fetch(url, { referrerPolicy: 'no-referrer' });
+          if (!res.ok) throw new Error('fetch');
+          const blob = await res.blob();
+          if (!blob.type.startsWith('image/')) throw new Error('type');
+          addPhoto(blob, key);
+        }
       } catch {
-        blocked++;
+        failed++;
       }
+      done++;
     }
-    if (blobs.length) addFiles(blobs);
-    if (blocked) setStatus(`${blobs.length} loaded, ${blocked} blocked by CDN — use Add photos for the rest.`);
+    setProgress(null);
+    const loaded = clean.size - failed;
+    if (failed) say(`Loaded ${loaded} of ${clean.size}. Save the other ${failed} from Facebook and add them with “Add files”.`, 'warn');
+    else if (expected > loaded) say(`Loaded ${loaded} of ${expected} photos in the post. Add the missing ones with “Add files”.`, 'warn');
+    else say(`Loaded ${plural(loaded)} from the post.`);
   };
 
   useEffect(() => {
-    const readTransfer = () => {
-      let urls = null;
-      if (window.name && (window.name.includes('"source":"fb-photo-to-pdf"') || window.name.includes('"source":"pixbinder"'))) {
-        try {
-          const parsed = JSON.parse(window.name);
-          if (Array.isArray(parsed?.urls)) urls = parsed.urls;
-        } catch {}
-        window.name = '';
-      }
-      if (!urls && window.location.hash.startsWith('#d=')) {
-        try {
-          urls = JSON.parse(decodeURIComponent(window.location.hash.slice(3)));
-        } catch {
-          setStatus('Transfer incomplete — send again.');
-        }
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      }
-      if (urls?.length) ingestUrls(urls);
+    const accept = (data) => {
+      if (!data || !Array.isArray(data.urls)) return;
+      const id = data.batch || data.urls.join('|');
+      if (batches.current.has(id)) return;
+      batches.current.add(id);
+      ingestUrls(data.urls, Number(data.expected) || 0);
     };
-
-    const onMsg = (e) => {
-      const t = e.data?.type;
-      if ((t === 'FB_PHOTO_URLS' || t === 'PIXBINDER_URLS') && Array.isArray(e.data.urls)) {
-        ingestUrls(e.data.urls);
+    const readHash = () => {
+      if (!window.location.hash.startsWith('#d=')) return;
+      try {
+        accept(JSON.parse(decodeURIComponent(window.location.hash.slice(3))));
+      } catch {
+        say('The transfer was incomplete. Send the photos again.', 'warn');
       }
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
     };
-
-    window.addEventListener('hashchange', readTransfer);
-    window.addEventListener('message', onMsg);
-    readTransfer();
+    const onMessage = (e) => {
+      if (e.data?.type !== 'FB_PHOTO_URLS' || !isHost(e.origin, FB_HOST)) return;
+      e.source?.postMessage({ type: 'FB_PHOTO_ACK', batch: e.data.batch }, e.origin);
+      accept(e.data);
+    };
+    window.addEventListener('message', onMessage);
+    window.addEventListener('hashchange', readHash);
+    readHash();
     return () => {
-      window.removeEventListener('hashchange', readTransfer);
-      window.removeEventListener('message', onMsg);
+      window.removeEventListener('message', onMessage);
+      window.removeEventListener('hashchange', readHash);
     };
   }, []);
 
-  const handleOpen = (e) => {
+  const remove = (ids) => {
+    pagesRef.current.filter((p) => ids.has(p.id)).forEach((p) => {
+      keys.current.delete(p.key);
+      URL.revokeObjectURL(p.url);
+    });
+    setPages((prev) => prev.filter((p) => !ids.has(p.id)));
+    setSelected((prev) => new Set([...prev].filter((id) => !ids.has(id))));
+    say('');
+  };
+
+  const move = (id, to) => {
+    setPages((prev) => {
+      const from = prev.findIndex((p) => p.id === id);
+      if (from < 0 || to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      next.splice(to, 0, ...next.splice(from, 1));
+      return next;
+    });
+  };
+
+  const toggle = (id) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+  const openPost = (e) => {
     e.preventDefault();
-    const clean = link.trim();
-    if (!isValidFacebookUrl(clean)) {
-      setStatus('Paste a valid https:// Facebook post or page URL.');
-      return;
-    }
-    window.open(clean, '_blank', 'noopener,noreferrer');
-    setStatus('Opened in a new tab — scroll to load photos, then tap Grab bookmark.');
+    const url = link.trim();
+    if (!isHost(url, FB_HOST)) return say('Paste a full Facebook link that starts with https://', 'warn');
+    window.open(url, '_blank', 'noopener,noreferrer');
+    say('Opened in a new tab. When the post is on screen, click your “Grab photos” bookmark.');
   };
 
-  const handleCopyBookmarklet = () => {
-    if (!navigator.clipboard?.writeText) {
-      setStatus('Drag Grab bookmark to your bookmarks bar or save its URL.');
-      return;
-    }
-    navigator.clipboard.writeText(bookmarklet).then(
-      () => setStatus('Grab bookmark code copied — drag it or paste as a bookmark URL.'),
-      () => setStatus('Drag Grab bookmark to your bookmarks bar or save its URL.')
-    );
+  const copyBookmark = () => {
+    const fail = () => say('Could not copy. Drag the button to your bookmarks bar instead.', 'warn');
+    if (!navigator.clipboard) return fail();
+    navigator.clipboard.writeText(bookmarklet).then(() => say('Bookmark code copied. Create a bookmark and paste it as the address.'), fail);
   };
 
-  const handleExport = async () => {
-    if (!pages.length || exporting) return;
+  const download = async () => {
     setExporting(true);
     try {
-      await exportPagesToPdf(pages, {
+      await exportPagesToPdf(pages.map((p) => p.url), {
         quality,
         pageSize,
-        onProgress: (cur, tot) => setStatus(`Binding ${cur} of ${tot}…`),
+        onProgress: (value, total) => setProgress({ label: 'Building PDF', value, total }),
       });
-      setStatus('PDF downloaded.');
+      say('PDF downloaded.');
     } catch {
-      setStatus('Could not read one of the photos.');
-    } finally {
-      setExporting(false);
+      say('One of the photos could not be read. Remove it and try again.', 'warn');
     }
+    setProgress(null);
+    setExporting(false);
   };
 
+  const onDrop = (e) => {
+    e.preventDefault();
+    setDropping(false);
+    if (e.dataTransfer.files.length && dragId.current === null) addFiles(e.dataTransfer.files);
+  };
+
+  const busy = exporting || (progress !== null);
+
   return (
-    <main className="shell">
-      <header>
-        <svg className="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
-          <rect width="48" height="48" rx="12" fill="#071122" />
-          <rect x="1.5" y="1.5" width="45" height="45" rx="10.5" fill="none" stroke="#ebc572" strokeOpacity="0.7" strokeWidth="1.5" />
-          <rect x="12" y="14" width="16" height="20" rx="2.5" fill="none" stroke="#fae5b2" strokeWidth="2" />
-          <path d="M28 17h6a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H17" fill="none" stroke="#ebc572" strokeWidth="2" />
-          <path d="M15.5 30l4-5 3 3.5 2.5-3 3.5 4.5z" fill="#fae5b2" />
-        </svg>
+    <div
+      className={dropping ? 'app dropping' : 'app'}
+      onDragOver={(e) => { e.preventDefault(); if (dragId.current === null) setDropping(true); }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropping(false); }}
+      onDrop={onDrop}
+    >
+      <header className="top">
+        <span className="logo" aria-hidden="true">PDF</span>
         <h1>FB Photo to PDF</h1>
-        <p>Combine Facebook post photos into one PDF locally in your browser</p>
+        <span className="privacy">Photos stay in your browser</span>
       </header>
 
-      <form className="bar" onSubmit={handleOpen}>
-        <input
-          type="url"
-          required
-          value={link}
-          onChange={(e) => setLink(e.target.value)}
-          placeholder="Paste a Facebook post or page URL"
-          aria-label="Facebook post or page URL"
-        />
-        <button className="primary" type="submit">Open</button>
-      </form>
+      <main className="layout">
+        <aside className="side">
+          <section className="card">
+            <h2><b>1</b>Set up once</h2>
+            <p>Drag this button to your bookmarks bar.</p>
+            <a
+              className="btn grab"
+              ref={(el) => el?.setAttribute('href', bookmarklet)}
+              onClick={(e) => { e.preventDefault(); copyBookmark(); }}
+            >
+              Grab photos
+            </a>
+            <p className="hint">Or click it to copy the code. If you have an older “Grab” bookmark, delete it.</p>
+          </section>
 
-      <div className="actions">
-        <button type="button" onClick={() => fileInputRef.current?.click()}>Add photos</button>
-        <a
-          className="btn grab-btn"
-          href={bookmarklet}
-          onClick={(e) => { e.preventDefault(); handleCopyBookmarklet(); }}
-        >
-          Grab bookmark
-        </a>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(e) => {
-            addFiles(Array.from(e.target.files || []));
-            e.target.value = '';
-          }}
-        />
-      </div>
+          <section className="card">
+            <h2><b>2</b>Open the post</h2>
+            <form onSubmit={openPost}>
+              <input type="url" required value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://facebook.com/…" aria-label="Facebook post link" />
+              <button type="submit">Open</button>
+            </form>
+            <p className="hint">Keep the post in view, click “Grab photos”, then “Send to PDF tool”.</p>
+          </section>
 
-      <div className="panel">
-        <div className="panel-row">
-          <span className="muted">Photos queued: <span className="gold">{pages.length}</span></span>
-          <span className="muted">No server upload</span>
-        </div>
-        <div className="export-row">
-          <select aria-label="Quality" value={quality} onChange={(e) => setQuality(e.target.value)}>
-            <option value="best">Best quality</option>
-            <option value="small">Smaller file</option>
-          </select>
-          <select aria-label="Page size" value={pageSize} onChange={(e) => setPageSize(e.target.value)}>
-            <option value="fit">Fit photo</option>
-            <option value="a4">A4</option>
-          </select>
-          <button className="primary" type="button" disabled={!pages.length || exporting} onClick={handleExport}>
-            {exporting ? 'Binding…' : 'Download PDF'}
-          </button>
-        </div>
-      </div>
+          <section className="card">
+            <h2><b>3</b>Save the PDF</h2>
+            <label>Quality
+              <select value={quality} onChange={(e) => setQuality(e.target.value)}>
+                <option value="best">Best</option>
+                <option value="small">Smaller file</option>
+              </select>
+            </label>
+            <label>Page size
+              <select value={pageSize} onChange={(e) => setPageSize(e.target.value)}>
+                <option value="fit">Fit each photo</option>
+                <option value="a4">A4</option>
+              </select>
+            </label>
+            <button type="button" className="primary" disabled={!pages.length || busy} onClick={download}>
+              {exporting ? 'Building…' : pages.length ? `Download PDF (${pages.length})` : 'Download PDF'}
+            </button>
+          </section>
+        </aside>
 
-      <section className="overview" hidden={!pages.length} aria-label="PDF page overview">
-        <div className="overview-head">
-          <h2>PDF page overview</h2>
-          <button type="button" onClick={clearPages}>Clear</button>
-        </div>
-        <div className="page-grid">
-          {pages.map((src, i) => (
-            <figure className="pdf-page" key={src}>
-              <img src={src} alt={`PDF page ${i + 1}`} />
-              <button type="button" onClick={() => removePage(i)}>Remove</button>
-            </figure>
-          ))}
-        </div>
-      </section>
+        <section className="board" aria-label="PDF pages">
+          <div className="toolbar">
+            <h2>{pages.length ? `${pages.length} page${pages.length === 1 ? '' : 's'}` : 'Your pages'}</h2>
+            <button type="button" onClick={() => fileRef.current.click()}>Add files</button>
+            {pages.length > 0 && (
+              <>
+                <button type="button" onClick={() => setSelected(selected.size === pages.length ? new Set() : new Set(pages.map((p) => p.id)))} disabled={busy}>
+                  {selected.size === pages.length ? 'Select none' : 'Select all'}
+                </button>
+                <button type="button" className="danger" disabled={!selected.size || busy} onClick={() => remove(selected)}>
+                  Delete{selected.size ? ` (${selected.size})` : ''}
+                </button>
+              </>
+            )}
+            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+          </div>
 
-      <section className="guide" aria-label="How to use">
-        <h2>How to use</h2>
-        <p className="muted">
-          Paste your Facebook post link and hit Open so you can view all the pictures, then tap Add photos to bring them in from your phone or computer. Pick your quality and page size and click Download PDF to save one neat file right to your device—nothing ever leaves your browser. Behind the scenes, a small JavaScript runner resizes your pictures on a canvas and packs them into a PDF using jsPDF.
-        </p>
-      </section>
+          <div role="status">
+            {progress ? (
+              <div className="notice">
+                {progress.label}: {progress.value} of {progress.total}
+                <progress value={progress.value} max={progress.total} />
+              </div>
+            ) : notice && <div className={`notice ${notice.tone}`}>{notice.text}</div>}
+          </div>
 
-      <p className="status" role="status">{status}</p>
-    </main>
+          {pages.length === 0 ? (
+            <button type="button" className="empty" onClick={() => fileRef.current.click()}>
+              <strong>Drop photos here</strong>
+              <span>or click to choose files. Photos sent from a Facebook post also appear here.</span>
+            </button>
+          ) : (
+            <ol className="grid">
+              {pages.map((p, i) => (
+                <li
+                  key={p.id}
+                  className={selected.has(p.id) ? 'page selected' : 'page'}
+                  draggable={!busy}
+                  onDragStart={(e) => { dragId.current = p.id; e.dataTransfer.setData('text/plain', String(p.id)); }}
+                  onDragOver={(e) => { if (dragId.current !== null) e.preventDefault(); }}
+                  onDrop={() => { if (dragId.current !== null) move(dragId.current, i); }}
+                  onDragEnd={() => { dragId.current = null; }}
+                >
+                  <label className="thumb">
+                    <img src={p.url} alt={`Page ${i + 1}`} draggable="false" />
+                    <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Select page ${i + 1}`} />
+                  </label>
+                  <div className="page-bar">
+                    <button type="button" onClick={() => move(p.id, i - 1)} disabled={i === 0 || busy} aria-label={`Move page ${i + 1} earlier`}>←</button>
+                    <span>{i + 1}</span>
+                    <button type="button" onClick={() => move(p.id, i + 1)} disabled={i === pages.length - 1 || busy} aria-label={`Move page ${i + 1} later`}>→</button>
+                    <button type="button" onClick={() => remove(new Set([p.id]))} disabled={busy} aria-label={`Delete page ${i + 1}`}>✕</button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {pages.length > 0 && (
+            <button type="button" className="primary mobile-download" disabled={busy} onClick={download}>
+              {exporting ? 'Building…' : `Download PDF (${pages.length})`}
+            </button>
+          )}
+          <p className="hint">On a phone, the bookmark may only reach the photos visible in the post. Save the rest to your gallery and use “Add files”.</p>
+        </section>
+      </main>
+    </div>
   );
 }
