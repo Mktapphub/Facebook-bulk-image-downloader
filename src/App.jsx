@@ -49,6 +49,22 @@ export default function App() {
     });
   };
 
+  const removePage = (index) => {
+    setPages((prev) => {
+      const target = prev[index];
+      if (target?.startsWith('blob:')) URL.revokeObjectURL(target);
+      const updated = prev.filter((_, i) => i !== index);
+      setStatus(updated.length ? `${updated.length} photo${updated.length === 1 ? '' : 's'} queued locally.` : '');
+      return updated;
+    });
+  };
+
+  const clearPages = () => {
+    pages.forEach((p) => { if (p.startsWith('blob:')) URL.revokeObjectURL(p); });
+    setPages([]);
+    setStatus('');
+  };
+
   const ingestUrls = async (urls) => {
     const seen = new Set();
     const clean = (urls || []).filter((u) => {
@@ -120,17 +136,17 @@ export default function App() {
       return;
     }
     window.open(clean, '_blank', 'noopener,noreferrer');
-    setStatus('Opened in a new tab — scroll to load photos, then add them here.');
+    setStatus('Opened in a new tab — scroll to load photos, then tap Grab bookmark.');
   };
 
   const handleCopyBookmarklet = () => {
     if (!navigator.clipboard?.writeText) {
-      setStatus('Clipboard unavailable in this browser.');
+      setStatus('Drag Grab bookmark to your bookmarks bar or save its URL.');
       return;
     }
     navigator.clipboard.writeText(bookmarklet).then(
       () => setStatus('Grab bookmark code copied — drag it or paste as a bookmark URL.'),
-      () => setStatus('Clipboard blocked.')
+      () => setStatus('Drag Grab bookmark to your bookmarks bar or save its URL.')
     );
   };
 
@@ -179,7 +195,13 @@ export default function App() {
 
       <div className="actions">
         <button type="button" onClick={() => fileInputRef.current?.click()}>Add photos</button>
-        <a className="btn" href={bookmarklet} onClick={(e) => { e.preventDefault(); handleCopyBookmarklet(); }}>Grab bookmark</a>
+        <a
+          className="btn grab-btn"
+          href={bookmarklet}
+          onClick={(e) => { e.preventDefault(); handleCopyBookmarklet(); }}
+        >
+          Grab bookmark
+        </a>
         <input
           ref={fileInputRef}
           type="file"
@@ -212,6 +234,21 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      <section className="overview" hidden={!pages.length} aria-label="PDF page overview">
+        <div className="overview-head">
+          <h2>PDF page overview</h2>
+          <button type="button" onClick={clearPages}>Clear</button>
+        </div>
+        <div className="page-grid">
+          {pages.map((src, i) => (
+            <figure className="pdf-page" key={src}>
+              <img src={src} alt={`PDF page ${i + 1}`} />
+              <button type="button" onClick={() => removePage(i)}>Remove</button>
+            </figure>
+          ))}
+        </div>
+      </section>
 
       <section className="guide" aria-label="How to use">
         <h2>How to use</h2>
