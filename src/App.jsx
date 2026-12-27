@@ -149,13 +149,13 @@ export default function App() {
     const url = link.trim();
     if (!isHost(url, FB_HOST)) return say('Paste a full Facebook link that starts with https://', 'warn');
     window.open(url, '_blank', 'noopener,noreferrer');
-    say('Opened in a new tab. When the post is on screen, click your “Grab photos” bookmark.');
+    say('Opened in a new tab. When the post is on screen, click your “FB Photo to PDF” bookmark.');
   };
 
   const copyBookmark = () => {
     const fail = () => say('Could not copy. Drag the button to your bookmarks bar instead.', 'warn');
     if (!navigator.clipboard) return fail();
-    navigator.clipboard.writeText(bookmarklet).then(() => say('Bookmark code copied. Create a bookmark and paste it as the address.'), fail);
+    navigator.clipboard.writeText(bookmarklet).then(() => say('Bookmark code copied. Create a bookmark named “FB Photo to PDF” and paste it as the address.'), fail);
   };
 
   const download = async () => {
@@ -205,7 +205,7 @@ export default function App() {
               ref={(el) => el?.setAttribute('href', bookmarklet)}
               onClick={(e) => { e.preventDefault(); copyBookmark(); }}
             >
-              Grab photos
+              FB Photo to PDF
             </a>
             <p className="hint">Or click it to copy the code. If you have an older “Grab” bookmark, delete it.</p>
           </section>
@@ -216,7 +216,7 @@ export default function App() {
               <input type="url" required value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://facebook.com/…" aria-label="Facebook post link" />
               <button type="submit">Open</button>
             </form>
-            <p className="hint">Keep the post in view, click “Grab photos”, then “Send to PDF tool”.</p>
+            <p className="hint">Keep the post in view, click the “FB Photo to PDF” bookmark, then “Send to PDF tool”.</p>
           </section>
 
           <section className="card">
