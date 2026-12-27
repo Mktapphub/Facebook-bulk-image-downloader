@@ -2,7 +2,7 @@
 
 **Facebook bulk image downloader and PDF tool.**
 
-![Version](https://img.shields.io/badge/version-1.3.1-0866ff)
+![Version](https://img.shields.io/badge/version-1.3.2-0866ff)
 ![React](https://img.shields.io/badge/React-18-0866ff)
 ![Vite](https://img.shields.io/badge/Vite-5-0866ff)
 
@@ -44,10 +44,13 @@ npm run build     # production build in dist/
 npm run preview   # preview the production build
 ```
 
-## Deploy to Vercel
+## Deploy
 
-- Build command: `npm run build`
-- Output directory: `dist`
+Import the GitHub repository in Vercel or Netlify. The build settings are read from `vercel.json` or `netlify.toml` (build command `npm run build`, output directory `dist`).
+
+`package.json` must be at the top of the repository. If it is inside a folder, set that folder as the **Root Directory** (Vercel) or **Base directory** (Netlify).
+
+If you move the app to a new web address, add the bookmark again from that address.
 
 ## Project structure
 
@@ -64,6 +67,15 @@ src/
 ```
 
 ## Changelog
+
+### 1.3.2 (2026-12-27)
+
+**Added**
+- Netlify setup (`netlify.toml`)
+
+**Changed**
+- PDF and ZIP libraries load only when you download, so the page opens faster
+- Long-term caching for built files on Vercel and Netlify
 
 ### 1.3.1 (2026-12-27)
 

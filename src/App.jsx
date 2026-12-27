@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collectUrlsScript } from './utils/bookmarklet';
-import { exportPagesToPdf } from './utils/pdfExport';
-import { exportImagesToZip } from './utils/zipExport';
 import { toFileName } from './utils/fileName';
 
 const FB_HOST = /(^|\.)(facebook\.com|fb\.watch|fb\.com)$/;
@@ -167,6 +165,8 @@ export default function App() {
   const download = async () => {
     setExporting(true);
     try {
+      /* Loaded on first use, so the page itself opens quickly. */
+      const { exportPagesToPdf } = await import('./utils/pdfExport');
       await exportPagesToPdf(pages.map((p) => p.url), {
         quality,
         pageSize,
@@ -184,6 +184,7 @@ export default function App() {
   const downloadImages = async () => {
     setExporting(true);
     try {
+      const { exportImagesToZip } = await import('./utils/zipExport');
       await exportImagesToZip(pages.map((p) => p.url), {
         fileName: toFileName(name) || undefined,
         onProgress: (value, total) => setProgress({ label: 'Packing images', value, total }),
