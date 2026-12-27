@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { collectUrlsScript } from './utils/bookmarklet';
 import { exportPagesToPdf } from './utils/pdfExport';
 
 function isValidFacebookUrl(raw) {
@@ -18,27 +19,29 @@ export default function App() {
   const [pageSize, setPageSize] = useState('fit');
   const [exporting, setExporting] = useState(false);
   const pagesRef = useRef([]);
+  const fileInputRef = useRef(null);
 
-  useEffect(() => {
-    pagesRef.current = pages;
-  }, [pages]);
-
-  useEffect(() => {
-    return () => {
-      pagesRef.current.forEach((p) => {
-        if (p.startsWith('blob:')) URL.revokeObjectURL(p);
-      });
-    };
+  useEffect(() => { pagesRef.current = pages; }, [pages]);
+  useEffect(() => () => {
+    pagesRef.current.forEach((p) => { if (p.startsWith('blob:')) URL.revokeObjectURL(p); });
   }, []);
 
-  const addBlobs = (list) => {
+  const bookmarklet = useMemo(
+    () => collectUrlsScript(window.location.origin + window.location.pathname),
+    []
+  );
+
+  const addFiles = (list) => {
     const next = [];
-    for (const b of list) {
-      if (b && b.type && b.type.startsWith('image/')) {
-        next.push(URL.createObjectURL(b));
+    for (const f of list) {
+      if (f && (f.type?.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name || ''))) {
+        next.push(URL.createObjectURL(f));
       }
     }
-    if (!next.length) return;
+    if (!next.length) {
+      setStatus('Select image files (JPG, PNG, or WebP).');
+      return;
+    }
     setPages((prev) => {
       const updated = [...prev, ...next];
       setStatus(`${updated.length} photo${updated.length === 1 ? '' : 's'} queued locally.`);
@@ -46,14 +49,89 @@ export default function App() {
     });
   };
 
+  const ingestUrls = async (urls) => {
+    const seen = new Set();
+    const clean = (urls || []).filter((u) => {
+      if (typeof u !== 'string' || !/^https:\/\/[^/]+\.(fbcdn\.net|facebook\.com)/.test(u) || seen.has(u)) return false;
+      seen.add(u);
+      return true;
+    });
+    if (!clean.length) return;
+    const blobs = [];
+    let blocked = 0;
+    for (let i = 0; i < clean.length; i++) {
+      setStatus(`Fetching ${i + 1} of ${clean.length}…`);
+      try {
+        const res = await fetch(clean[i], { referrerPolicy: 'no-referrer' });
+        if (!res.ok) throw new Error('fetch');
+        const blob = await res.blob();
+        if (!blob.type.startsWith('image/')) throw new Error('type');
+        blobs.push(blob);
+      } catch {
+        blocked++;
+      }
+    }
+    if (blobs.length) addFiles(blobs);
+    if (blocked) setStatus(`${blobs.length} loaded, ${blocked} blocked by CDN — use Add photos for the rest.`);
+  };
+
+  useEffect(() => {
+    const readTransfer = () => {
+      let urls = null;
+      if (window.name && (window.name.includes('"source":"fb-photo-to-pdf"') || window.name.includes('"source":"pixbinder"'))) {
+        try {
+          const parsed = JSON.parse(window.name);
+          if (Array.isArray(parsed?.urls)) urls = parsed.urls;
+        } catch {}
+        window.name = '';
+      }
+      if (!urls && window.location.hash.startsWith('#d=')) {
+        try {
+          urls = JSON.parse(decodeURIComponent(window.location.hash.slice(3)));
+        } catch {
+          setStatus('Transfer incomplete — send again.');
+        }
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      if (urls?.length) ingestUrls(urls);
+    };
+
+    const onMsg = (e) => {
+      const t = e.data?.type;
+      if ((t === 'FB_PHOTO_URLS' || t === 'PIXBINDER_URLS') && Array.isArray(e.data.urls)) {
+        ingestUrls(e.data.urls);
+      }
+    };
+
+    window.addEventListener('hashchange', readTransfer);
+    window.addEventListener('message', onMsg);
+    readTransfer();
+    return () => {
+      window.removeEventListener('hashchange', readTransfer);
+      window.removeEventListener('message', onMsg);
+    };
+  }, []);
+
   const handleOpen = (e) => {
     e.preventDefault();
-    if (!isValidFacebookUrl(link.trim())) {
+    const clean = link.trim();
+    if (!isValidFacebookUrl(clean)) {
       setStatus('Paste a valid https:// Facebook post or page URL.');
       return;
     }
-    window.open(link.trim(), '_blank', 'noopener');
+    window.open(clean, '_blank', 'noopener,noreferrer');
     setStatus('Opened in a new tab — scroll to load photos, then add them here.');
+  };
+
+  const handleCopyBookmarklet = () => {
+    if (!navigator.clipboard?.writeText) {
+      setStatus('Clipboard unavailable in this browser.');
+      return;
+    }
+    navigator.clipboard.writeText(bookmarklet).then(
+      () => setStatus('Grab bookmark code copied — drag it or paste as a bookmark URL.'),
+      () => setStatus('Clipboard blocked.')
+    );
   };
 
   const handleExport = async () => {
@@ -100,19 +178,19 @@ export default function App() {
       </form>
 
       <div className="actions">
-        <label className="btn">
-          Add photos
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              addBlobs(Array.from(e.target.files || []));
-              e.target.value = '';
-            }}
-          />
-        </label>
+        <button type="button" onClick={() => fileInputRef.current?.click()}>Add photos</button>
+        <a className="btn" href={bookmarklet} onClick={(e) => { e.preventDefault(); handleCopyBookmarklet(); }}>Grab bookmark</a>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            addFiles(Array.from(e.target.files || []));
+            e.target.value = '';
+          }}
+        />
       </div>
 
       <div className="panel">
