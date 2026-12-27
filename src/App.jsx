@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collectUrlsScript } from './utils/bookmarklet';
 import { exportPagesToPdf } from './utils/pdfExport';
+import { exportImagesToZip } from './utils/zipExport';
 
 const FB_HOST = /(^|\.)(facebook\.com|fb\.watch|fb\.com)$/;
 
@@ -174,6 +175,20 @@ export default function App() {
     setExporting(false);
   };
 
+  const downloadImages = async () => {
+    setExporting(true);
+    try {
+      await exportImagesToZip(pages.map((p) => p.url), {
+        onProgress: (value, total) => setProgress({ label: 'Packing images', value, total }),
+      });
+      say(`Downloaded ${plural(pages.length)} as a ZIP file.`);
+    } catch {
+      say('The ZIP file could not be created. Try again with fewer photos.', 'warn');
+    }
+    setProgress(null);
+    setExporting(false);
+  };
+
   const onDrop = (e) => {
     e.preventDefault();
     setDropping(false);
@@ -191,7 +206,10 @@ export default function App() {
     >
       <header className="top">
         <span className="logo" aria-hidden="true">PDF</span>
-        <h1>FB Photo to PDF</h1>
+        <div>
+          <h1>FB Photo to PDF</h1>
+          <p className="tagline">Facebook bulk image downloader and PDF tool</p>
+        </div>
         <span className="privacy">Photos stay in your browser</span>
       </header>
 
@@ -234,7 +252,10 @@ export default function App() {
               </select>
             </label>
             <button type="button" className="primary" disabled={!pages.length || busy} onClick={download}>
-              {exporting ? 'Building…' : pages.length ? `Download PDF (${pages.length})` : 'Download PDF'}
+              {exporting ? 'Working…' : pages.length ? `Download PDF (${pages.length})` : 'Download PDF'}
+            </button>
+            <button type="button" className="secondary" disabled={!pages.length || busy} onClick={downloadImages}>
+              Download all images
             </button>
           </section>
         </aside>
@@ -297,9 +318,12 @@ export default function App() {
             </ol>
           )}
           {pages.length > 0 && (
-            <button type="button" className="primary mobile-download" disabled={busy} onClick={download}>
-              {exporting ? 'Building…' : `Download PDF (${pages.length})`}
-            </button>
+            <div className="mobile-download">
+              <button type="button" className="secondary" disabled={busy} onClick={downloadImages}>Download all images</button>
+              <button type="button" className="primary" disabled={busy} onClick={download}>
+                {exporting ? 'Working…' : `Download PDF (${pages.length})`}
+              </button>
+            </div>
           )}
           <p className="hint">On a phone, the bookmark may only reach the photos visible in the post. Save the rest to your gallery and use “Add files”.</p>
         </section>

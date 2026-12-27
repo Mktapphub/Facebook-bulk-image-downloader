@@ -86,7 +86,7 @@ export function collectUrlsScript(toolUrl) {
       var b = document.createElement('button');
       b.type = 'button';
       b.textContent = text;
-      b.style.cssText = 'flex:1;min-height:40px;border-radius:9px;cursor:pointer;font:600 14px system-ui,sans-serif;border:1px solid ' + (primary ? '#c2410c;background:#c2410c;color:#fff' : '#d5d8de;background:#fff;color:#111');
+      b.style.cssText = 'flex:1;min-height:40px;border-radius:9px;cursor:pointer;font:600 14px system-ui,sans-serif;border:1px solid ' + (primary ? '#0866ff;background:#0866ff;color:#fff' : '#d5d8de;background:#fff;color:#111');
       b.onclick = onClick;
       row.appendChild(b);
       return b;
