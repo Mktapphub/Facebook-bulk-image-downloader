@@ -2,7 +2,7 @@
 
 **Facebook bulk image downloader and PDF tool.**
 
-![Version](https://img.shields.io/badge/version-1.2.0-0866ff)
+![Version](https://img.shields.io/badge/version-1.3.0-0866ff)
 ![React](https://img.shields.io/badge/React-18-0866ff)
 ![Vite](https://img.shields.io/badge/Vite-5-0866ff)
 
@@ -13,6 +13,7 @@ Collect the photos from a Facebook post, arrange them, and save them as one PDF 
 - One-click bookmark that collects the photos of a single post
 - Download as PDF (best quality or smaller file; fit-to-photo or A4 pages)
 - Download all images as a ZIP, numbered in page order
+- Names the PDF and ZIP after the post caption, and you can edit the name
 - Add your own files by picking or dragging them in
 - Select, delete and reorder pages before saving
 - Progress bar and a layout for desktop and phone
@@ -59,9 +60,16 @@ src/
     bookmarklet.js     # Facebook photo collector
     pdfExport.js       # PDF export
     zipExport.js       # ZIP export
+    fileName.js        # caption to file name
 ```
 
 ## Changelog
+
+### 1.3.0 (2026-12-27)
+
+**Added**
+- PDF and ZIP files are named after the post caption, trimmed to 60 characters
+- Editable **File name** box
 
 ### 1.2.0 (2026-12-27)
 

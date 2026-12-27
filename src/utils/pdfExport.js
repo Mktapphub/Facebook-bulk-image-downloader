@@ -17,7 +17,7 @@ async function loadImage(src) {
   return im;
 }
 
-export async function exportPagesToPdf(pages, { quality = 'best', pageSize = 'fit', onProgress } = {}) {
+export async function exportPagesToPdf(pages, { quality = 'best', pageSize = 'fit', onProgress, fileName = 'fb-photos' } = {}) {
   const best = quality === 'best';
   const a4 = pageSize === 'a4';
   let doc = null;
@@ -61,5 +61,5 @@ export async function exportPagesToPdf(pages, { quality = 'best', pageSize = 'fi
     );
   }
 
-  doc.save('fb-photos.pdf');
+  doc.save(`${fileName}.pdf`);
 }

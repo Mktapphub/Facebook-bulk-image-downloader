@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp' };
 
 /* Saves the original files, numbered in page order, as one ZIP. */
-export async function exportImagesToZip(urls, { onProgress } = {}) {
+export async function exportImagesToZip(urls, { onProgress, fileName = 'fb-photos' } = {}) {
   const zip = new JSZip();
   const width = Math.max(2, String(urls.length).length);
   for (let i = 0; i < urls.length; i++) {
@@ -15,7 +15,7 @@ export async function exportImagesToZip(urls, { onProgress } = {}) {
   const href = URL.createObjectURL(out);
   const a = document.createElement('a');
   a.href = href;
-  a.download = 'fb-photos.zip';
+  a.download = `${fileName}.zip`;
   document.body.appendChild(a);
   a.click();
   a.remove();

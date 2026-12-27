@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { collectUrlsScript } from './utils/bookmarklet';
 import { exportPagesToPdf } from './utils/pdfExport';
 import { exportImagesToZip } from './utils/zipExport';
+import { toFileName } from './utils/fileName';
 
 const FB_HOST = /(^|\.)(facebook\.com|fb\.watch|fb\.com)$/;
 
@@ -25,6 +26,7 @@ export default function App() {
   const [progress, setProgress] = useState(null);
   const [quality, setQuality] = useState('best');
   const [pageSize, setPageSize] = useState('fit');
+  const [name, setName] = useState('');
   const [dropping, setDropping] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -94,6 +96,8 @@ export default function App() {
       const id = data.batch || data.urls.join('|');
       if (batches.current.has(id)) return;
       batches.current.add(id);
+      /* Name the files after the first post in the list. */
+      if (!keys.current.size) setName(toFileName(data.title));
       ingestUrls(data.urls, Number(data.expected) || 0);
     };
     const readHash = () => {
@@ -125,6 +129,7 @@ export default function App() {
       URL.revokeObjectURL(p.url);
     });
     setPages((prev) => prev.filter((p) => !ids.has(p.id)));
+    if (!keys.current.size) setName('');
     setSelected((prev) => new Set([...prev].filter((id) => !ids.has(id))));
     say('');
   };
@@ -165,6 +170,7 @@ export default function App() {
       await exportPagesToPdf(pages.map((p) => p.url), {
         quality,
         pageSize,
+        fileName: toFileName(name) || undefined,
         onProgress: (value, total) => setProgress({ label: 'Building PDF', value, total }),
       });
       say('PDF downloaded.');
@@ -179,6 +185,7 @@ export default function App() {
     setExporting(true);
     try {
       await exportImagesToZip(pages.map((p) => p.url), {
+        fileName: toFileName(name) || undefined,
         onProgress: (value, total) => setProgress({ label: 'Packing images', value, total }),
       });
       say(`Downloaded ${plural(pages.length)} as a ZIP file.`);
@@ -239,6 +246,9 @@ export default function App() {
 
           <section className="card">
             <h2><b>3</b>Save the PDF</h2>
+            <label className="name-field">File name
+              <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="fb-photos" />
+            </label>
             <label>Quality
               <select value={quality} onChange={(e) => setQuality(e.target.value)}>
                 <option value="best">Best</option>

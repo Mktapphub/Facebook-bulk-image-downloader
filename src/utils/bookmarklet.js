@@ -63,6 +63,23 @@ export function collectUrlsScript(toolUrl) {
       });
       return n;
     };
+    /* The post's caption, read from the element Facebook uses for post text. */
+    var captionOf = function (links) {
+      var sel = '[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-ad-rendering-role="story_message"]';
+      var text = function (el) { return el ? (el.innerText || el.textContent || '').trim().slice(0, 300) : ''; };
+      if (!links.length) {
+        var dialog = all(document, '[role="dialog"]').pop();
+        return text((dialog || document).querySelector(sel));
+      }
+      var mine = setOf(links[0].href);
+      for (var el = links[0].parentElement; el && el !== document.body; el = el.parentElement) {
+        /* Stop before climbing into a neighbouring post. */
+        if (el.getAttribute('role') === 'feed' || photoLinks(el).some(function (a) { return setOf(a.href) !== mine; })) break;
+        var found = el.querySelector(sel);
+        if (found) return text(found);
+      }
+      return '';
+    };
     var viewerImg = function () {
       var marked = all(document, 'img[data-visualcompletion="media-viewer-image"]').filter(isFbImg).pop();
       if (marked) return srcOf(marked);
@@ -94,8 +111,8 @@ export function collectUrlsScript(toolUrl) {
     var stopped = false, timer = 0;
     var close = function () { stopped = true; clearInterval(timer); box.remove(); window.__fbp2pdfBusy = false; };
 
-    var send = function (urls, expected) {
-      var data = { type: 'FB_PHOTO_URLS', batch: Date.now().toString(36) + Math.random().toString(36).slice(2), urls: urls, expected: expected };
+    var send = function (urls, expected, title) {
+      var data = { type: 'FB_PHOTO_URLS', batch: Date.now().toString(36) + Math.random().toString(36).slice(2), urls: urls, expected: expected, title: title };
       var origin = new URL(target).origin;
       var win = window.open(target, '_blank');
       if (!win) {
@@ -126,6 +143,7 @@ export function collectUrlsScript(toolUrl) {
 
       var fromViewer = isPhotoRoute();
       var links = fromViewer ? [] : findPost();
+      var title = captionOf(links); /* read before the viewer covers the post */
       var thumbs = new Map();
       links.forEach(function (a) {
         all(a, 'img').filter(isFbImg).forEach(function (im) { thumbs.set(mediaKey(srcOf(im)), srcOf(im)); });
@@ -175,7 +193,7 @@ export function collectUrlsScript(toolUrl) {
       label.textContent = 'Found ' + urls.length + (expected > urls.length ? ' of ' + expected : '') + ' photo' + (urls.length === 1 ? '' : 's') + '.';
       button('Cancel', false, close);
       /* A real tap lets the browser open the new tab without blocking it. */
-      var go = button('Send to PDF tool', true, function () { go.disabled = true; send(urls, expected); });
+      var go = button('Send to PDF tool', true, function () { go.disabled = true; send(urls, expected, title); });
     })().catch(function () {
       label.textContent = 'Something went wrong. Reload the page and try again.';
       row.textContent = '';
