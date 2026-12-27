@@ -2,7 +2,7 @@
 
 **Facebook bulk image downloader and PDF tool.**
 
-![Version](https://img.shields.io/badge/version-1.3.0-0866ff)
+![Version](https://img.shields.io/badge/version-1.3.1-0866ff)
 ![React](https://img.shields.io/badge/React-18-0866ff)
 ![Vite](https://img.shields.io/badge/Vite-5-0866ff)
 
@@ -64,6 +64,12 @@ src/
 ```
 
 ## Changelog
+
+### 1.3.1 (2026-12-27)
+
+**Fixed**
+- Caption not found on some post layouts; added fallbacks for plain text, the photo viewer and the tab title
+- The popup on Facebook now shows the caption it read
 
 ### 1.3.0 (2026-12-27)
 

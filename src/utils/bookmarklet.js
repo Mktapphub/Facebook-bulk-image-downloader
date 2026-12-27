@@ -63,22 +63,40 @@ export function collectUrlsScript(toolUrl) {
       });
       return n;
     };
-    /* The post's caption, read from the element Facebook uses for post text. */
-    var captionOf = function (links) {
-      var sel = '[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-ad-rendering-role="story_message"]';
-      var text = function (el) { return el ? (el.innerText || el.textContent || '').trim().slice(0, 300) : ''; };
-      if (!links.length) {
-        var dialog = all(document, '[role="dialog"]').pop();
-        return text((dialog || document).querySelector(sel));
-      }
-      var mine = setOf(links[0].href);
-      for (var el = links[0].parentElement; el && el !== document.body; el = el.parentElement) {
-        /* Stop before climbing into a neighbouring post. */
-        if (el.getAttribute('role') === 'feed' || photoLinks(el).some(function (a) { return setOf(a.href) !== mine; })) break;
-        var found = el.querySelector(sel);
-        if (found) return text(found);
-      }
-      return '';
+    /* Caption, layer 1: the attributes Facebook puts on post text.
+       Layer 2: the longest plain text block, for layouts without those attributes. */
+    var captionIn = function (root, before) {
+      var usable = function (el) {
+        var comment = el.closest('[role="article"]');
+        if (comment && comment !== root && root.contains(comment)) return false;
+        return !before || !!(el.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING);
+      };
+      var text = function (el) { return (el.innerText || el.textContent || '').trim(); };
+      var marked = all(root, '[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-ad-rendering-role="story_message"]')
+        .filter(usable).map(text).filter(Boolean)[0];
+      var guess = marked || all(root, 'div[dir="auto"],span[dir="auto"]')
+        .filter(function (el) { return usable(el) && !el.closest('h1,h2,h3,h4,a,button,[role="button"],form,[role="navigation"],[role="banner"]'); })
+        .map(text)
+        .reduce(function (best, t) { return t.length > best.length ? t : best; }, '');
+      return guess.slice(0, 300);
+    };
+    /* The box around one post. */
+    var postBox = function (link) {
+      var box = link.closest('[aria-posinset],[role="article"],[role="dialog"]');
+      if (box) return box;
+      box = link;
+      while (box.parentElement && box.parentElement !== document.body && box.parentElement.getAttribute('role') !== 'feed') box = box.parentElement;
+      return box;
+    };
+    /* In the photo viewer the caption sits in the side panel. */
+    var viewerCaption = function () {
+      var panel = document.querySelector('[role="complementary"]') || all(document, '[role="dialog"]').pop();
+      return panel ? captionIn(panel) : '';
+    };
+    /* Last resort: the tab title, unless it only says "Facebook". */
+    var tabCaption = function () {
+      var t = document.title.replace(/^\(\d+\+?\)\s*/, '').replace(/\s*[|\-]\s*Facebook\s*$/i, '').trim();
+      return /^facebook$/i.test(t) ? '' : t;
     };
     var viewerImg = function () {
       var marked = all(document, 'img[data-visualcompletion="media-viewer-image"]').filter(isFbImg).pop();
@@ -143,7 +161,8 @@ export function collectUrlsScript(toolUrl) {
 
       var fromViewer = isPhotoRoute();
       var links = fromViewer ? [] : findPost();
-      var title = captionOf(links); /* read before the viewer covers the post */
+      /* Read before the viewer covers the post. */
+      var title = links.length ? captionIn(postBox(links[0]), links[0]) : viewerCaption();
       var thumbs = new Map();
       links.forEach(function (a) {
         all(a, 'img').filter(isFbImg).forEach(function (im) { thumbs.set(mediaKey(srcOf(im)), srcOf(im)); });
@@ -159,6 +178,7 @@ export function collectUrlsScript(toolUrl) {
           await sleep(1000);
         }
         if (isPhotoRoute()) {
+          title = title || viewerCaption();
           var postSet = setOf(location.href);
           /* Without a known count, only a post-specific set is safe to walk. */
           var limit = expected || (isPostSet(postSet) ? 100 : 1);
@@ -182,6 +202,7 @@ export function collectUrlsScript(toolUrl) {
       if (stopped) return;
 
       /* Keep any thumbnail the viewer did not reach. */
+      title = title || tabCaption();
       thumbs.forEach(function (u, k) { if (!found.has(k)) found.set(k, u); });
       var urls = Array.from(found.values());
       row.textContent = '';
@@ -191,6 +212,11 @@ export function collectUrlsScript(toolUrl) {
         return;
       }
       label.textContent = 'Found ' + urls.length + (expected > urls.length ? ' of ' + expected : '') + ' photo' + (urls.length === 1 ? '' : 's') + '.';
+      /* Shows what was read, so a missing caption is visible straight away. */
+      var nameLine = document.createElement('div');
+      nameLine.style.cssText = 'margin-top:6px;font-weight:400;font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+      nameLine.textContent = title ? 'Caption: ' + title.split('\n')[0] : 'No caption found';
+      label.appendChild(nameLine);
       button('Cancel', false, close);
       /* A real tap lets the browser open the new tab without blocking it. */
       var go = button('Send to PDF tool', true, function () { go.disabled = true; send(urls, expected, title); });
